@@ -1,0 +1,14 @@
+[Unit]
+Description=Waveshare 1.3inch LCD HAT name display
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/drums/1.3incd_LCD_HAT_project
+ExecStart=/usr/bin/python3 /home/drums/1.3incd_LCD_HAT_project/display_name.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

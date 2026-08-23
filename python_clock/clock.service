@@ -1,0 +1,14 @@
+[Unit]
+Description=Python Pillow clock for Waveshare 1.3-inch LCD HAT
+After=local-fs.target systemd-timesyncd.service
+
+[Service]
+Type=simple
+WorkingDirectory=__PROJECT_DIR__
+ExecStart=/usr/bin/python3 __PROJECT_DIR__/python_clock/main.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

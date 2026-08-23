@@ -1,166 +1,269 @@
-# 1.3" LCD HAT + Raspberry Pi 5
+# Python Clock — Waveshare 1.3-inch LCD HAT
 
-This README explains how to set up the Waveshare 1.3inch LCD HAT with a Raspberry Pi 5 and run the display demo.
+Đồng hồ Python + Pillow cho Raspberry Pi 5 và màn hình Waveshare ST7789
+240×240. Project không dùng shell script, CMake hoặc LVGL.
 
-## Overview
+## Cấu trúc project
 
-The Waveshare 1.3inch LCD HAT uses an SPI interface and the ST7789 controller. This guide covers:
+```text
+.
+├── python_clock/
+│   ├── main.py             # điểm khởi chạy
+│   ├── clock.py            # vẽ đồng hồ bằng Pillow
+│   ├── display.py          # kết nối ứng dụng với ST7789
+│   ├── buttons.py          # đọc joystick và KEY1/2/3
+│   ├── config.py           # màu, font, độ sáng, cấu hình
+│   ├── clock.service       # mẫu systemd service
+│   └── assets/
+│       ├── fonts/
+│       └── images/
+├── 1.3inch_LCD_HAT_code/python/
+│   ├── ST7789.py           # driver LCD Waveshare
+│   └── config.py           # driver SPI/GPIO Waveshare
+├── .gitignore
+└── README.md
+```
 
-- enabling SPI on the Pi
-- installing Python dependencies
-- downloading Waveshare demo code
-- running the LCD display demo
+## 1. Gắn phần cứng
 
-> Note: For desktop framebuffer output with `fbcp`, a 32-bit Raspberry Pi OS is recommended. The Python demo works best for showing the display directly.
+Gắn LCD HAT trực tiếp vào header GPIO của Raspberry Pi khi Pi đang tắt nguồn.
 
-## Hardware
+Các chân HAT sử dụng:
 
-Required:
+- SPI: SCLK GPIO11, MOSI GPIO10, CS GPIO8
+- LCD: DC GPIO25, RST GPIO27, BL GPIO24
+- KEY1/2/3: GPIO21, GPIO20, GPIO16
+- Joystick: UP GPIO6, DOWN GPIO19, LEFT GPIO5, RIGHT GPIO26, PRESS GPIO13
 
-- Raspberry Pi 5
-- Waveshare 1.3inch LCD HAT
-- microSD card with Raspberry Pi OS installed
-- power supply for Raspberry Pi
-- keyboard, mouse, and display for initial setup or SSH access
+## 2. Bật SPI
 
-### HAT connection
-
-If the LCD HAT is mounted directly on the Pi header, no extra wiring is needed.
-
-If you use wires instead, connect the LCD HAT pins to Raspberry Pi GPIO as follows:
-
-- `SCLK` → `GPIO11` (BCM 11)
-- `MOSI` → `GPIO10` (BCM 10)
-- `CS` → `GPIO8` (BCM 8 / CE0)
-- `DC` → `GPIO25` (BCM 25)
-- `RST` → `GPIO27` (BCM 27)
-- `BL` → `GPIO24` (BCM 24)
-
-The onboard buttons and joystick are:
-
-- `KEY1` → `GPIO21`
-- `KEY2` → `GPIO20`
-- `KEY3` → `GPIO16`
-- `Joystick UP` → `GPIO6`
-- `Joystick DOWN` → `GPIO19`
-- `Joystick LEFT` → `GPIO5`
-- `Joystick RIGHT` → `GPIO26`
-- `Joystick PRESS` → `GPIO13`
-
-These are only needed if you want to run button/joystick demos.
-
-## Step 1: Enable SPI
-
-1. Open a terminal on the Raspberry Pi.
-2. Run:
+Mở cấu hình Raspberry Pi:
 
 ```bash
 sudo raspi-config
 ```
 
-3. Select `Interfacing Options` → `SPI` → `Yes`.
-4. Reboot:
+Chọn `Interface Options` → `SPI` → `Enable`, sau đó khởi động lại:
 
 ```bash
 sudo reboot
 ```
 
-5. After reboot, verify SPI exists:
+Sau khi đăng nhập lại, kiểm tra thiết bị SPI:
 
 ```bash
-ls /dev/spidev* 
+ls -l /dev/spidev*
 ```
 
-You should see devices such as `/dev/spidev0.0`.
+Thông thường sẽ thấy `/dev/spidev0.0` và `/dev/spidev0.1`.
 
-## Step 2: Install required packages
+## 3. Vào thư mục project
 
-Open a terminal and run:
+```bash
+cd /home/dq/1.3incd_LCD_HAT_project
+```
+
+Dấu `_` không cần thêm ký tự `\` phía trước.
+
+## 4. Cài dependency
 
 ```bash
 sudo apt update
-sudo apt install -y python3-pip python3-pil python3-numpy python3-spidev p7zip-full
+sudo apt install -y \
+    python3 \
+    python3-pil \
+    python3-numpy \
+    python3-spidev \
+    python3-gpiozero \
+    fonts-dejavu-core
 ```
 
-If your system uses `apt-get`, replace `apt` with `apt-get`.
-
-## Step 2.1: Automated setup script
-
-You can use the provided `setup.sh` script to install dependencies and download the demo automatically.
+Kiểm tra các thư viện:
 
 ```bash
-cd ~/1.3inch\ LCD\ HAT
-sudo bash setup.sh
+python3 -c "import PIL, numpy, spidev, gpiozero; print('Dependencies OK')"
 ```
 
-If you have already downloaded the demo archive or source folder locally, you can place it next to `setup.sh` or set one of these environment variables before running the script:
+## 5. Kiểm tra source Python
 
 ```bash
-export LOCAL_ARCHIVE=/path/to/1.3inch_LCD_HAT_code.7z
-export LOCAL_SOURCE_DIR=/path/to/1.3inch_LCD_HAT_code
-sudo bash setup.sh
+python3 -m compileall -q python_clock
+python3 python_clock/main.py --help
 ```
 
-If your local files are on a Windows host under WSL, the script also checks `/mnt/c/Users/DAIKAI VR/Desktop/1.3inch_LCD_HAT_code.7z` and `/mnt/c/Users/DAIKAI VR/Desktop/1.3inch_LCD_HAT_code`.
+Thư mục `__pycache__` có thể được tạo ra bởi bước kiểm tra và đã được Git bỏ
+qua. Nó có thể xóa an toàn nếu cần.
 
-After running the script, enable SPI with `sudo raspi-config` and reboot.
+## 6. Chạy thử đồng hồ
 
-## Step 3: Download example code
-
-Download the official Waveshare demo package and extract it:
+Driver cần truy cập SPI và GPIO, vì vậy chạy bằng `sudo`:
 
 ```bash
-cd ~
-wget https://files.waveshare.com/upload/b/bd/1.3inch_LCD_HAT_code.7z
-7z x 1.3inch_LCD_HAT_code.7z -r -o./1.3inch_LCD_HAT_code
-sudo chmod 777 -R ./1.3inch_LCD_HAT_code
-cd ./1.3inch_LCD_HAT_code
+sudo python3 python_clock/main.py
 ```
 
-## Step 4: Run the Python demo
+- `KEY2`: chuyển giữa 12 giờ và 24 giờ.
+- `Ctrl+C`: dừng ứng dụng và tắt đèn nền.
 
-Run the built-in Python demo to display on the LCD:
+Để chỉ hiển thị một khung hình rồi thoát:
 
 ```bash
-cd python
-sudo python3 main.py
+sudo python3 python_clock/main.py --once
 ```
 
-If you want to test the buttons or joystick demo:
+Để chạy mà không đọc các nút:
 
 ```bash
-sudo python3 key_demo.py
+sudo python3 python_clock/main.py --no-buttons
 ```
 
-## Optional: Run the C demo
+## 7. Tùy chỉnh giao diện
 
-If you want to build the C demo instead:
+Mở file:
 
 ```bash
-cd ~/1.3inch_LCD_HAT_code/c
-make clean
-make
-sudo ./main
+nano python_clock/config.py
 ```
 
-## Optional: Use the LCD as a display framebuffer
+Các cấu hình thường dùng:
 
-The Waveshare HAT page includes an `fbcp` driver for mirroring the Pi desktop. This is more advanced and may require:
+```python
+BACKGROUND_COLOR = "#080B12"
+TIME_COLOR = "#F8FAFC"
+DATE_COLOR = "#8FA3BF"
+ACCENT_COLOR = "#38BDF8"
 
-- disabling the `vc4-fkms-v3d` driver in `/boot/config.txt`
-- using a 32-bit Raspberry Pi OS image
-- compiling the Waveshare `fbcp` source
+TIME_FONT_SIZE = 48
+DATE_FONT_SIZE = 18
+BACKLIGHT_PERCENT = 70
+USE_24_HOUR = True
+```
 
-If you only want the LCD to show demonstration graphics, the Python demo is the easiest and most reliable option.
+Phần vị trí và cách vẽ chữ nằm trong `python_clock/clock.py`.
 
-## Tips for Raspberry Pi 5
+Font `.ttf` tùy chỉnh đặt tại:
 
-- Raspberry Pi 5 GPIO and SPI use the same BCM numbers as the Pi 4.
-- If you are running Raspberry Pi OS 64-bit, prefer the Python driver demo.
-- If you need full desktop output on the 1.3" LCD, use a supported 32-bit OS and the Waveshare `fbcp` instructions from the official page.
+```text
+python_clock/assets/fonts/
+```
 
-## Useful links
+Ảnh và icon đặt tại:
 
-- Waveshare 1.3inch LCD HAT Wiki: https://www.waveshare.com/wiki/1.3inch_LCD_HAT
-- Official demo download: https://files.waveshare.com/upload/b/bd/1.3inch_LCD_HAT_code.7z
-- ST7789 controller datasheet: https://files.waveshare.com/upload/a/ae/ST7789_Datasheet.pdf
+```text
+python_clock/assets/images/
+```
+
+## 8. Cho ứng dụng tự chạy khi khởi động
+
+Đứng tại thư mục project:
+
+```bash
+cd /home/dq/1.3incd_LCD_HAT_project
+```
+
+Tạo service thực tế từ file mẫu:
+
+```bash
+sed "s|__PROJECT_DIR__|$PWD|g" python_clock/clock.service \
+    | sudo tee /etc/systemd/system/python-clock.service >/dev/null
+```
+
+Nạp và khởi động service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now python-clock.service
+```
+
+Kiểm tra trạng thái:
+
+```bash
+sudo systemctl status python-clock.service
+```
+
+Xem log gần nhất:
+
+```bash
+sudo journalctl -u python-clock.service -n 50 --no-pager
+```
+
+Theo dõi log trực tiếp:
+
+```bash
+sudo journalctl -u python-clock.service -f
+```
+
+## 9. Áp dụng code mới sau khi chỉnh sửa
+
+Kiểm tra cú pháp rồi restart service:
+
+```bash
+python3 -m compileall -q python_clock
+sudo systemctl restart python-clock.service
+sudo systemctl status python-clock.service
+```
+
+Không cần cài lại dependency hoặc tạo lại service khi chỉ sửa code Python.
+
+## 10. Dừng hoặc gỡ service
+
+Dừng tạm thời:
+
+```bash
+sudo systemctl stop python-clock.service
+```
+
+Không cho tự chạy khi boot:
+
+```bash
+sudo systemctl disable --now python-clock.service
+```
+
+Gỡ hoàn toàn service:
+
+```bash
+sudo systemctl disable --now python-clock.service
+sudo unlink /etc/systemd/system/python-clock.service
+sudo systemctl daemon-reload
+```
+
+## 11. Xử lý lỗi thường gặp
+
+### Không có `/dev/spidev0.0`
+
+SPI chưa được bật hoặc Pi chưa reboot. Chạy lại `sudo raspi-config`.
+
+### `No module named PIL`
+
+```bash
+sudo apt install python3-pil
+```
+
+### `No module named spidev`
+
+```bash
+sudo apt install python3-spidev
+```
+
+### `No module named gpiozero`
+
+```bash
+sudo apt install python3-gpiozero
+```
+
+### Service không chạy
+
+```bash
+sudo systemctl status python-clock.service
+sudo journalctl -u python-clock.service -n 100 --no-pager
+```
+
+### Màn hình vẫn đen
+
+Kiểm tra HAT đã gắn chắc, SPI đã bật và thử chạy foreground để thấy lỗi trực
+tiếp:
+
+```bash
+cd /home/dq/1.3incd_LCD_HAT_project
+sudo python3 python_clock/main.py
+```
